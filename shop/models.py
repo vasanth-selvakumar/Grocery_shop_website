@@ -26,13 +26,6 @@ class Product(models.Model):
     name = models.CharField(max_length=100)
     category = models.CharField(max_length=100)
     price = models.DecimalField(max_digits=8, decimal_places=2)
-    # Vaangura vilai (wholesale). Profit kanakku-ku use aagum
-    cost_price = models.DecimalField(
-        max_digits=8,
-        decimal_places=2,
-        default=0,
-        help_text="Vaangura vilai (cost price). Profit kanakku-ku use aagum.",
-    )
     mrp = models.DecimalField(max_digits=8, decimal_places=2, blank=True, null=True)
     image = models.ImageField(upload_to='products/', blank=True, null=True)
     expiry_date = models.DateField(blank=True, null=True)
@@ -68,11 +61,6 @@ class Product(models.Model):
         if self.mrp and self.mrp > self.price:
             return self.mrp - self.price
         return 0
-
-    @property
-    def unit_profit(self):
-        """Oru unit-ku profit = selling price - cost price."""
-        return self.price - self.cost_price
 
     @property
     def pack_size(self):
@@ -157,42 +145,13 @@ class Order(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     delivery_charge = models.DecimalField(max_digits=6, decimal_places=2, default=0)
 
-    # Order pannum pothe price/cost save aagum (apram product price maathunaalum
-    # pazhaya orders-oda sales/profit maaraadhu). Pazhaya orders-ku kaali-a irukkum.
-    unit_price = models.DecimalField(max_digits=8, decimal_places=2, blank=True, null=True)
-    cost_price = models.DecimalField(max_digits=8, decimal_places=2, blank=True, null=True)
-
     # Delivery slot (pazhaya orders-ku kaali-a irukkum)
     delivery_date = models.DateField(blank=True, null=True)
     delivery_slot = models.CharField(max_length=20, choices=DELIVERY_SLOT_CHOICES, blank=True)
 
-    def save(self, *args, **kwargs):
-        # Puthu order create aagum pothu mattum snapshot edukkum
-        if not self.pk and self.product_id:
-            if self.unit_price is None:
-                self.unit_price = self.product.price
-            if self.cost_price is None:
-                self.cost_price = self.product.cost_price
-        super().save(*args, **kwargs)
-
     def generate_otp(self):
         self.delivery_otp = str(random.randint(1000, 9999))
         self.save()
-
-    # ---- Sales / profit (delivery charge ithula serkala) ----
-    @property
-    def sales_amount(self):
-        price = self.unit_price if self.unit_price is not None else self.product.price
-        return price * self.quantity
-
-    @property
-    def cost_amount(self):
-        cost = self.cost_price if self.cost_price is not None else self.product.cost_price
-        return cost * self.quantity
-
-    @property
-    def profit_amount(self):
-        return self.sales_amount - self.cost_amount
 
     @property
     def delivery_slot_text(self):
