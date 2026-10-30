@@ -912,13 +912,36 @@ def size_sort_key(text):
 
 
 def get_siblings(product):
-    """All products in the same variant_group, smallest size first. Empty if no group."""
-    if not product.variant_group:
-        return []
-    siblings = list(
-        Product.objects.filter(variant_group=product.variant_group)
-        .prefetch_related('images')
-    )
+    """
+    Same product-oda ella pack sizes (chinna size mudhala).
+    1) variant_group irundha adhu padi group pannum.
+    2) Illana AUTO: same category + same base name (example: 'Sugar 500g', 'Sugar 1kg' -> 'Sugar')
+       irundha, admin la edhuvum set panna vendaam.
+    Group illa / oru size mattum irundha empty list.
+    """
+    if product.variant_group:
+        siblings = list(
+            Product.objects.filter(variant_group=product.variant_group)
+            .prefetch_related('images')
+        )
+    else:
+        base = product.base_name.strip().lower()
+        # Name la size illana (pack_size empty) auto-group panna maattom
+        if not base or not product.pack_size:
+            return []
+        candidates = (
+            Product.objects.filter(
+                category__iexact=product.category,
+                variant_group='',
+                name__icontains=base,
+            )
+            .prefetch_related('images')
+        )
+        siblings = [
+            p for p in candidates
+            if p.pack_size and p.base_name.strip().lower() == base
+        ]
+
     siblings.sort(key=lambda p: (size_sort_key(p.chip_label), p.price))
     return siblings
 
@@ -956,10 +979,6 @@ class ProductDetailView(DetailView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        context['similar_products'] = (
-            Product.objects.filter(category=self.object.category)
-            .exclude(pk=self.object.pk)[:10]
-        )
 
         siblings = get_siblings(self.object)
         if len(siblings) > 1:
@@ -967,4 +986,11 @@ class ProductDetailView(DetailView):
         else:
             context['variants'] = []
         context['current_id'] = self.object.pk
+
+        # "You may also like" la indha product oda mathe sizes varaadhu
+        exclude_ids = [self.object.pk] + [p.pk for p in siblings]
+        context['similar_products'] = (
+            Product.objects.filter(category=self.object.category)
+            .exclude(pk__in=exclude_ids)[:10]
+        )
         return context
