@@ -117,12 +117,26 @@ body {
     box-shadow: 0 0 0 4px rgba(12, 131, 31, 0.14);
 }
 
+/* Password field la show/hide button ku idam */
+.input-wrap.has-toggle input { padding-right: 48px; }
+.toggle-pw {
+    position: absolute;
+    right: 8px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 38px;
+    height: 38px;
+    border: none;
+    background: transparent;
+    font-size: 1.1rem;
+    cursor: pointer;
+    border-radius: 10px;
+}
+.toggle-pw:hover { background: var(--green-soft); }
+
 .field-err { color: #c62828; font-size: 0.78rem; margin-top: 5px; font-weight: 500; }
 .field-help { color: var(--muted); font-size: 0.72rem; margin-top: 5px; line-height: 1.45; }
 .field-help ul { margin: 0; padding-left: 16px; }
-
-/* ---------- Two column (first / last name) mobile la kooda pakkathula ---------- */
-.row2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
 
 /* ---------- Button ---------- */
 .btn-submit {
@@ -207,22 +221,18 @@ body {
         {% csrf_token %}
 
         {% for field in form %}
-
-            {# first_name and last_name rendu um pakkathula, mathadhu full width #}
-            {% if field.name == 'first_name' %}<div class="row2">{% endif %}
-
             <div class="field">
                 <label for="{{ field.id_for_label }}">{{ field.label }}</label>
-                <div class="input-wrap">
-                    <span class="ico">{% if field.name == 'username' %}👤{% elif field.name == 'first_name' or field.name == 'last_name' %}🙂{% elif field.name == 'email' %}✉️{% elif 'mobile' in field.name or 'phone' in field.name %}📱{% elif 'password' in field.name %}🔒{% else %}📝{% endif %}</span>
+                <div class="input-wrap{% if 'password' in field.name %} has-toggle{% endif %}">
+                    <span class="ico">{% if field.name == 'full_name' %}🙂{% elif field.name == 'email' %}✉️{% elif 'mobile' in field.name or 'phone' in field.name %}📱{% elif 'password' in field.name %}🔒{% else %}📝{% endif %}</span>
                     {{ field }}
+                    {% if 'password' in field.name %}
+                    <button type="button" class="toggle-pw" aria-label="Show or hide password">👁️</button>
+                    {% endif %}
                 </div>
                 {% for e in field.errors %}<div class="field-err">{{ e }}</div>{% endfor %}
                 {% if field.help_text %}<div class="field-help">{{ field.help_text|safe }}</div>{% endif %}
             </div>
-
-            {% if field.name == 'last_name' %}</div>{% endif %}
-
         {% endfor %}
 
         <button type="submit" class="btn-submit">Create account</button>
@@ -236,7 +246,7 @@ body {
 
 <script>
 (function () {
-    // Phone keyboard ku match: field name paathu type / keypad set pannum
+    // Field name paathu keypad / autocomplete set pannum
     document.querySelectorAll('.input-wrap input').forEach(function (inp) {
         const n = (inp.name || '').toLowerCase();
 
@@ -244,22 +254,31 @@ body {
             inp.type = 'tel';
             inp.setAttribute('inputmode', 'numeric');
             inp.setAttribute('autocomplete', 'tel');
+            inp.setAttribute('maxlength', '10');
             if (!inp.placeholder) inp.placeholder = '10 digit mobile number';
+            // numbers mattum type aaganum
+            inp.addEventListener('input', function () {
+                inp.value = inp.value.replace(/\D/g, '').slice(0, 10);
+            });
         } else if (n === 'email') {
             inp.type = 'email';
             inp.setAttribute('autocomplete', 'email');
             if (!inp.placeholder) inp.placeholder = 'name@example.com';
-        } else if (n === 'username') {
-            inp.setAttribute('autocomplete', 'username');
-            inp.setAttribute('autocapitalize', 'none');
-            inp.setAttribute('autocorrect', 'off');
-        } else if (n === 'first_name') {
-            inp.setAttribute('autocomplete', 'given-name');
-        } else if (n === 'last_name') {
-            inp.setAttribute('autocomplete', 'family-name');
+        } else if (n === 'full_name') {
+            inp.setAttribute('autocomplete', 'name');
         } else if (n.indexOf('password') > -1) {
             inp.setAttribute('autocomplete', 'new-password');
         }
+    });
+
+    // Password show / hide
+    document.querySelectorAll('.toggle-pw').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            const inp = btn.parentElement.querySelector('input');
+            const show = inp.type === 'password';
+            inp.type = show ? 'text' : 'password';
+            btn.textContent = show ? '🙈' : '👁️';
+        });
     });
 })();
 </script>
