@@ -42,10 +42,9 @@ def send_order_notification(order):
 
 
 def send_delivery_otp(order):
-    print(f"Sending OTP to: {order.customer.email}")   # <-- idha add pannunga
     subject = 'Your order is out for delivery!'
     message = (
-        f"Hi {order.customer.first_name},\n\n"
+        f"Hi {order.customer.first_name or order.customer.username},\n\n"
         f"Your order for {order.product.name} is out for delivery!\n"
         f"Share this OTP with the delivery person to confirm delivery: {order.delivery_otp}"
     )
@@ -60,7 +59,7 @@ def send_delivery_otp(order):
 
 def send_delivery_email(order):
     subject = 'Your order has been delivered!'
-    message = f"""Hi {order.customer.first_name},
+    message = f"""Hi {order.customer.first_name or order.customer.username},
 
 Your order for {order.product.name} (Qty: {order.quantity}) has been delivered successfully.
 
