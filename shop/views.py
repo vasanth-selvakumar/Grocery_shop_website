@@ -26,22 +26,27 @@ from .utils import (
     get_or_create_cart,
 )
 
-# Delivery rule: idha inga maathikkalaam
+# Delivery rule: change these values here
 FREE_DELIVERY_ABOVE = 299
 DELIVERY_CHARGE = 20
 
-# Slot mudiyaradhukku ethana manineram munnadi booking close aagum (1 = 1 hour munnadi)
+# How many hours before a slot ends that booking closes (1 = 1 hour before)
 SLOT_CLOSE_BEFORE_HOURS = 1
 
-# Home page "Popular products" la ovvoru category la irundhum ethana products kaattanum
+# Home page "Popular products": how many products to show from each category
 POPULAR_PER_CATEGORY = 2
 
-# Thermal bill la varra shop details
+# Shop details printed on the thermal bill
 SHOP_NAME = 'Vasanth Store'
 SHOP_ADDRESS = 'Sittilarai'
 SHOP_PHONE = '8015180625'
 
-# Home page category icons: pudhu category vandha inga oru line add pannunga
+# Order rows created within this window (same customer + same address) are treated as one checkout
+GROUP_WINDOW = timedelta(seconds=60)
+VALID_STATUSES = {'pending', 'confirmed', 'out_for_delivery', 'delivered'}
+STATUS_RANK = {'pending': 0, 'confirmed': 1, 'out_for_delivery': 2, 'delivered': 3}
+
+# Home page category icons: add one line here when a new category is created
 CATEGORY_ICONS = {
     'Snacks': '🍿',
     'Groceries': '🛒',
@@ -52,18 +57,21 @@ CATEGORY_ICONS = {
     'Masala Items': '🌶️',
     'Sanitary Pads': '🧻',
     'Soap and Powder': '🧼',
+    'Hair and Face Care': '🧴',
+    'Household Essentials': '🏠',
+    'Poojai Items': '🪔',
 }
 DEFAULT_CATEGORY_ICON = '📦'
 
 
 def get_cart_total(cart):
-    """cart.total_price method ah irundhaalum property ah irundhaalum work aagum."""
+    """Works whether cart.total_price is a method or a property."""
     total = cart.total_price
     return total() if callable(total) else total
 
 
 def get_delivery_info(subtotal):
-    """subtotal kudutha, delivery charge / total / free delivery ku innum evlo venum nu solludhu."""
+    """Given a subtotal, returns delivery charge, total, and how much more is needed for free delivery."""
     if subtotal >= FREE_DELIVERY_ABOVE:
         charge = 0
         more_needed = 0
@@ -93,13 +101,13 @@ def get_total_savings(items):
 # ---------------- Delivery slot helpers ----------------
 
 def _slot_open_today(end_hour, now):
-    """Indha slot innaiku innum book panna mudiyumaa?"""
+    """Can this slot still be booked today?"""
     current = now.hour + now.minute / 60
     return current < end_hour - SLOT_CLOSE_BEFORE_HOURS
 
 
 def get_slot_info(selected_day='', selected_slot=''):
-    """Templates ku slot options. Today la neram dhaandina slots 'today_ok = False' aagum."""
+    """Slot options for templates. Slots whose time has passed today get 'today_ok = False'."""
     now = timezone.localtime()
     today = now.date()
 
@@ -123,7 +131,7 @@ def get_slot_info(selected_day='', selected_slot=''):
 
 
 def parse_delivery_slot(request):
-    """POST la irundhu (delivery_date, slot_key, error) edukkum."""
+    """Reads (delivery_date, slot_key, error) from POST."""
     day = request.POST.get('delivery_day', '')
     slot_key = request.POST.get('delivery_slot', '')
 
@@ -155,12 +163,22 @@ def get_cart_qty(request):
 
 
 def home(request):
-    # Best Offers: MRP irukkura, stock irukkura products, athigama % off mudhala
+    # Best Offers: products with an MRP that are in stock, highest % off first
     offers = list(Product.objects.filter(mrp__isnull=False, mrp__gt=F('price'), stock_quantity__gt=0))
     offers.sort(key=lambda p: p.discount_percent, reverse=True)
-    offers = offers[:8]
 
-    # Category icons: CATEGORY_ICONS (mela top la irukku) la irundhu varum
+    # Show only one pack size per product (e.g. Toor Dal 1kg, but not Toor Dal 500g as well)
+    seen = set()
+    unique_offers = []
+    for p in offers:
+        key = (p.category, (p.base_name or p.name).strip().lower())
+        if key in seen:
+            continue
+        seen.add(key)
+        unique_offers.append(p)
+    offers = unique_offers[:8]
+
+    # Category icons come from CATEGORY_ICONS (defined at the top)
     order = ['Snacks', 'Groceries', 'Juices', 'Stationery', 'Oil']
     names = set(Product.objects.values_list('category', flat=True))
     names = sorted(names, key=lambda n: (order.index(n) if n in order else len(order), n))
@@ -169,8 +187,8 @@ def home(request):
         for n in names
     ]
 
-    # Popular products: ovvoru category la irundhum latest in-stock products (POPULAR_PER_CATEGORY),
-    # row la kalandhu varum (Snacks, Groceries, Juices, Stationery, Oil, thirumba Snacks...)
+    # Popular products: latest in-stock products from each category (POPULAR_PER_CATEGORY),
+    # interleaved by row (Snacks, Groceries, Juices, Stationery, Oil, then Snacks again...)
     by_category = {}
     for p in Product.objects.filter(stock_quantity__gt=0).order_by('-id'):
         group = by_category.setdefault(p.category, [])
@@ -306,7 +324,7 @@ def place_order(request, product_id):
         if quantity < 1:
             quantity = 1
 
-        # Address: saved select pannirukkaanga, illa pudhusa type pannirukkaanga
+        # Address: either a saved one was selected, or a new one was typed
         choice = request.POST.get('address_choice', 'new')
         save_new = False
         label = 'Home'
@@ -348,13 +366,13 @@ def place_order(request, product_id):
             if save_new and not Address.objects.filter(user=request.user, address=address).exists():
                 Address.objects.create(user=request.user, label=label[:30], address=address)
 
-        send_order_notification(order)
+        # send_order_email_notification expects a list of orders
         try:
-            send_order_email_notification(order)
+            send_order_email_notification([order])
         except Exception as e:
             print(f"Email notification failed: {e}")
 
-        # Success page ku indha order ah session la vachikkirom
+        # Keep this order in the session for the success page
         request.session['last_order_ids'] = [order.id]
         return redirect('order_success')
 
@@ -362,7 +380,7 @@ def place_order(request, product_id):
 
 
 def order_success(request):
-    """Order potta aprm varra page. Session la irukkura last orders ah kaattum."""
+    """Page shown after placing an order. Displays the last orders stored in the session."""
     order_ids = request.session.get('last_order_ids', [])
     orders = []
     delivery_slot_text = ''
@@ -491,24 +509,39 @@ def update_cart_item(request, item_id):
     return redirect('view_cart')
 
 
+def _posted_ids(request, fallback_id):
+    """All order ids of the group from the form (e.g. 12,13,14). Falls back to the single order id."""
+    raw = request.POST.get('order_ids', '')
+    ids = [int(x) for x in raw.split(',') if x.strip().isdigit()]
+    return ids or [fallback_id]
+
+
 @login_required
 @require_POST
 def buy_again(request, order_id):
-    """My Orders la irundhu: andha order la vaangina product + quantity ah cart la add pannum."""
-    order = get_object_or_404(Order, id=order_id, customer=request.user)
-    product = order.product
-
-    if product.stock_quantity <= 0:
+    """From My Orders: adds every product (with quantity) of that group to the cart."""
+    ids = _posted_ids(request, order_id)
+    orders = list(
+        Order.objects.filter(id__in=ids, customer=request.user).select_related('product')
+    )
+    if not orders:
         return redirect('my_orders')
 
     cart = get_or_create_cart(request)
-    item, created = CartItem.objects.get_or_create(
-        cart=cart, product=product, defaults={'quantity': 0}
-    )
-    # stock ku mela poga koodaadhu
-    item.quantity = min(item.quantity + order.quantity, product.stock_quantity)
-    item.save()
-    return redirect('view_cart')
+    added = False
+    for order in orders:
+        product = order.product
+        if product.stock_quantity <= 0:
+            continue
+        item, created = CartItem.objects.get_or_create(
+            cart=cart, product=product, defaults={'quantity': 0}
+        )
+        # never exceed available stock
+        item.quantity = min(item.quantity + order.quantity, product.stock_quantity)
+        item.save()
+        added = True
+
+    return redirect('view_cart' if added else 'my_orders')
 
 
 def checkout_context(request, cart, **extra):
@@ -533,7 +566,7 @@ def checkout(request):
         return redirect('view_cart')
 
     if request.method == 'POST':
-        # Address: saved address select pannirukkaanga, illa pudhusa type pannirukkaanga
+        # Address: either a saved one was selected, or a new one was typed
         choice = request.POST.get('address_choice', 'new')
         save_new = False
         label = 'Home'
@@ -557,7 +590,7 @@ def checkout(request):
                 request, cart, error=slot_error
             ))
 
-        # Stock illana order aagaadhu
+        # No order if stock is not enough
         for item in cart.items.all():
             if item.quantity > item.product.stock_quantity:
                 return render(request, 'checkout.html', checkout_context(
@@ -577,18 +610,18 @@ def checkout(request):
                     address=address,
                     status='pending',
                     payment_method='cod',
-                    # oru checkout ku ore delivery charge (first order la mattum)
+                    # one delivery charge per checkout (only on the first order row)
                     delivery_charge=delivery_charge if index == 0 else 0,
                     delivery_date=delivery_date,
                     delivery_slot=delivery_slot,
                 )
                 orders.append(order)
 
-                # 500 la 10 vanguna 490 aagum
+                # e.g. stock 500, ordered 10 -> 490
                 item.product.stock_quantity -= item.quantity
                 item.product.save()
 
-            # Pudhu address ah save pannu (same address already irundha thirumba save panna vendaam)
+            # Save the new address (skip if the same address is already saved)
             if save_new and not Address.objects.filter(user=request.user, address=address).exists():
                 Address.objects.create(user=request.user, label=label[:30], address=address)
 
@@ -599,9 +632,9 @@ def checkout(request):
 
         cart.items.all().delete()
 
-        # Success page ku indha orders ah session la vachikkirom
+        # Keep these orders in the session for the success page
         request.session['last_order_ids'] = [o.id for o in orders]
-        # render ku bathila redirect: refresh pannaa order thirumba pogaadhu
+        # redirect instead of render, so a refresh does not place the order again
         return redirect('order_success')
 
     return render(request, 'checkout.html', checkout_context(request, cart))
@@ -611,44 +644,124 @@ def is_owner(user):
     return user.is_staff or user.is_superuser
 
 
+def group_orders(orders, by_status=True):
+    """
+    Same customer + same address + created within 60 sec -> one group.
+    by_status=True  : owner dashboard (rows are grouped only if they have the same status)
+    by_status=False : customer My Orders (rows are grouped even if statuses differ,
+                      the group status is the earliest stage among live rows)
+    """
+    groups = []
+    for o in orders:
+        placed = False
+        for g in groups:
+            first = g['orders'][0]
+            if (
+                g['customer_id'] == o.customer_id
+                and (not by_status or g['status'] == o.status)
+                and first.address == o.address
+                and abs(first.created_at - o.created_at) <= GROUP_WINDOW
+            ):
+                g['orders'].append(o)
+                placed = True
+                break
+        if not placed:
+            groups.append({'customer_id': o.customer_id, 'status': o.status, 'orders': [o]})
+
+    for g in groups:
+        g['orders'].sort(key=lambda x: x.id)
+        live = [o for o in g['orders'] if o.status != 'cancelled']
+
+        if not by_status:
+            if live:
+                g['status'] = min((o.status for o in live), key=lambda s: STATUS_RANK.get(s, 0))
+            else:
+                g['status'] = 'cancelled'
+
+        shown = live or g['orders']
+
+        g['main'] = g['orders'][0]
+        g['ids'] = ','.join(str(o.id) for o in g['orders'])
+        g['id_label'] = ', '.join(f'#{o.id}' for o in g['orders'])
+        g['created_at'] = g['main'].created_at
+        g['slot_text'] = g['main'].delivery_slot_text
+        g['item_count'] = len(shown)
+        g['lines'] = [
+            {
+                'name': o.product.name,
+                'qty': o.quantity,
+                'price': o.product.price,
+                'amount': o.product.price * o.quantity,
+                'image': o.product.image.url if o.product.image else '',
+            }
+            for o in shown
+        ]
+        subtotal = sum(line['amount'] for line in g['lines'])
+        delivery = sum((o.delivery_charge or 0) for o in shown)
+        g['subtotal'] = subtotal
+        g['delivery'] = delivery
+        g['total'] = subtotal + delivery
+        # Cancel is allowed only when every live item is still pending
+        g['can_cancel'] = bool(live) and all(o.status == 'pending' for o in live)
+        g['can_buy_again'] = any(o.product.stock_quantity > 0 for o in shown)
+    return groups
+
+
 @login_required
 @user_passes_test(is_owner)
 def owner_dashboard(request):
     message = ''
     if request.method == 'POST':
         action = request.POST.get('action')
-        order_id = request.POST.get('order_id')
-        try:
-            order = Order.objects.get(id=order_id)
-        except Order.DoesNotExist:
-            order = None
+
+        # The card sends all order ids of the group (e.g. 12,13,14). Otherwise a single order_id.
+        raw_ids = request.POST.get('order_ids') or request.POST.get('order_id', '')
+        ids = [int(x) for x in raw_ids.split(',') if x.strip().isdigit()]
+        orders_in_group = list(Order.objects.filter(id__in=ids).order_by('id'))
+
+        if not orders_in_group:
             message = '❌ Invalid Order ID.'
-        if order:
+        else:
+            main = orders_in_group[0]
+            label = ', '.join(f'#{o.id}' for o in orders_in_group)
+
             if action == 'update_status':
                 new_status = request.POST.get('status')
-                order.status = new_status
-                order.save()
-                if new_status == 'out_for_delivery':
-                    order.generate_otp()
-                    send_delivery_otp(order)
-                    message = f'✅ Status updated & OTP sent for Order #{order.id}'
+                if new_status not in VALID_STATUSES:
+                    message = '❌ Invalid status.'
                 else:
-                    message = f'✅ Status updated to {new_status} for Order #{order.id}'
+                    for o in orders_in_group:
+                        o.status = new_status
+                        o.save()
+
+                    if new_status == 'out_for_delivery':
+                        # One OTP shared by all rows. The customer is notified only once.
+                        main.generate_otp()
+                        for o in orders_in_group[1:]:
+                            o.delivery_otp = main.delivery_otp
+                            o.save(update_fields=['delivery_otp'])
+                        send_delivery_otp(main)
+                        message = f'✅ Status updated & OTP sent for Order {label}'
+                    else:
+                        message = f'✅ Status updated to {new_status} for Order {label}'
+
             elif action == 'verify_otp':
                 otp = request.POST.get('otp')
-                if order.delivery_otp == otp:
-                    order.status = 'delivered'
-                    order.delivery_otp = ''
-                    order.save()
-                    send_delivery_email(order)
-                    message = f'✅ Order #{order.id} marked as delivered!'
+                if main.delivery_otp and main.delivery_otp == otp:
+                    for o in orders_in_group:
+                        o.status = 'delivered'
+                        o.delivery_otp = ''
+                        o.save()
+                    send_delivery_email(main)
+                    message = f'✅ Order {label} marked as delivered!'
                 else:
                     message = '❌ Incorrect OTP. Try again.'
 
-    # Delivery date + slot padi sort: inniki morning -> afternoon -> evening, appuram naalaiku.
-    # Slot illatha pazhaya orders kadaisila varum.
+    # Sort by delivery date + slot: today morning -> afternoon -> evening, then tomorrow.
+    # Old orders without a slot come last.
     orders = (
         Order.objects.exclude(status__in=['delivered', 'cancelled'])
+        .select_related('customer', 'product')
         .annotate(
             slot_order=Case(
                 When(delivery_slot='morning', then=0),
@@ -662,7 +775,7 @@ def owner_dashboard(request):
     )
 
     return render(request, 'owner_dashboard.html', {
-        'orders': orders,
+        'groups': group_orders(list(orders)),
         'message': message,
     })
 
@@ -688,7 +801,7 @@ def stock_dashboard(request):
 @login_required
 @user_passes_test(is_owner)
 def print_bill(request, order_id):
-    """80mm thermal bill. Same customer + same address + ore checkout (±60 sec) la irukkura ellaa items um ore bill la varum."""
+    """80mm thermal bill. All items of the same customer + same address + same checkout (+-60 sec) go on one bill."""
     order = get_object_or_404(Order.objects.select_related('customer', 'product'), id=order_id)
 
     window = timedelta(seconds=60)
@@ -743,7 +856,7 @@ def print_bill(request, order_id):
 @login_required
 @user_passes_test(is_owner)
 def sales_report(request):
-    """Delivered orders mattum. ?date=YYYY-MM-DD (oru naal), ?month=YYYY-MM (oru maasam)."""
+    """Delivered orders only. ?date=YYYY-MM-DD (one day), ?month=YYYY-MM (one month)."""
     tz = timezone.get_current_timezone()
     today = timezone.localtime().date()
 
@@ -805,7 +918,7 @@ def sales_report(request):
             'amount': amount + (o.delivery_charge or 0),
         })
 
-    # --- Selected month: ella naal um ---
+    # --- Selected month: every day ---
     m_start = day_range(month_first)[0]
     m_end = day_range(month_last)[1]
     rows = (
@@ -868,24 +981,47 @@ def sales_report(request):
 @login_required
 @require_POST
 def cancel_order(request, order_id):
-    """Pending order ah mattum cancel pannum, stock thirumba serkkum."""
+    """Cancels all pending orders of the group and puts the stock back."""
+    ids = _posted_ids(request, order_id)
     with transaction.atomic():
-        order = get_object_or_404(
-            Order.objects.select_for_update(), id=order_id, customer=request.user
+        orders = list(
+            Order.objects.select_for_update().filter(id__in=ids, customer=request.user)
         )
-        if order.status == 'pending':
-            product = order.product
-            product.stock_quantity += order.quantity
-            product.save()
-            order.status = 'cancelled'
-            order.save()
+        for order in orders:
+            if order.status == 'pending':
+                # F() update is done in the database, so two simultaneous cancels cannot corrupt the stock
+                Product.objects.filter(pk=order.product_id).update(
+                    stock_quantity=F('stock_quantity') + order.quantity
+                )
+                order.status = 'cancelled'
+                order.save()
     return redirect('my_orders')
 
 
 @login_required
 def my_orders(request):
-    orders = Order.objects.filter(customer=request.user).order_by('-created_at')
-    return render(request, 'my_orders.html', {'orders': orders})
+    orders = (
+        Order.objects.filter(customer=request.user)
+        .select_related('product')
+        .order_by('-created_at')
+    )
+    return render(request, 'my_orders.html', {
+        'groups': group_orders(list(orders), by_status=False),
+    })
+
+
+@login_required
+def my_orders_status(request):
+    """The My Orders page calls this every 15 seconds to check whether any status changed."""
+    orders = (
+        Order.objects.filter(customer=request.user)
+        .select_related('product')
+        .order_by('-created_at')
+    )
+    groups = group_orders(list(orders), by_status=False)
+    return JsonResponse({
+        'groups': [{'ids': g['ids'], 'status': g['status']} for g in groups]
+    })
 
 
 # ---------------- Pack size chooser (product detail page) ----------------
@@ -913,11 +1049,11 @@ def size_sort_key(text):
 
 def get_siblings(product):
     """
-    Same product-oda ella pack sizes (chinna size mudhala).
-    1) variant_group irundha adhu padi group pannum.
-    2) Illana AUTO: same category + same base name (example: 'Sugar 500g', 'Sugar 1kg' -> 'Sugar')
-       irundha, admin la edhuvum set panna vendaam.
-    Group illa / oru size mattum irundha empty list.
+    All pack sizes of the same product (smallest size first).
+    1) If variant_group is set, group by it.
+    2) Otherwise AUTO: same category + same base name (e.g. 'Sugar 500g', 'Sugar 1kg' -> 'Sugar'),
+       so nothing needs to be set in admin.
+    Returns an empty list if there is no group or only one size.
     """
     if product.variant_group:
         siblings = list(
@@ -926,7 +1062,7 @@ def get_siblings(product):
         )
     else:
         base = product.base_name.strip().lower()
-        # Name la size illana (pack_size empty) auto-group panna maattom
+        # If the name has no size (pack_size is empty), do not auto-group
         if not base or not product.pack_size:
             return []
         candidates = (
@@ -987,7 +1123,7 @@ class ProductDetailView(DetailView):
             context['variants'] = []
         context['current_id'] = self.object.pk
 
-        # "You may also like" la indha product oda mathe sizes varaadhu
+        # "You may also like" should not show other sizes of this same product
         exclude_ids = [self.object.pk] + [p.pk for p in siblings]
         context['similar_products'] = (
             Product.objects.filter(category=self.object.category)

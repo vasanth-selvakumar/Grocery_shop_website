@@ -21,10 +21,11 @@
     <!-- ================= PROFILE HEADER ================= -->
     <div class="mo-profile">
         <div class="mo-avatar">
-            {% if user.first_name %}{{ user.first_name|slice:":1"|upper }}{% else %}<svg class="ic ic-lg"><use href="#i-user"/></svg>{% endif %}
+            {% firstof user.first_name user.username as initial %}
+            {% if initial %}{{ initial|slice:":1"|upper }}{% else %}<svg class="ic ic-lg"><use href="#i-user"/></svg>{% endif %}
         </div>
         <div>
-            <div class="mo-hello">Welcome, {{ user.first_name }} {{ user.last_name }}</div>
+            <div class="mo-hello">Welcome, {{ user.get_full_name|default:user.username }}</div>
             {% if user.mobile_number %}
             <div class="mo-mobile"><svg class="ic ic-sm"><use href="#i-phone"/></svg> {{ user.mobile_number }}</div>
             {% endif %}
@@ -35,75 +36,86 @@
         <svg class="ic"><use href="#i-box"/></svg> My orders
     </h4>
 
-    {% for order in orders %}
-    <div class="zs-card order-card">
+    {% for group in groups %}
+    <div class="zs-card order-card" data-ids="{{ group.ids }}" data-status="{{ group.status }}">
 
-        <!-- ---------- Top row: product + order info ---------- -->
-        <div class="oc-top">
-
-            <div class="oc-img">
-                {% if order.product.image %}
-                <img src="{{ order.product.image.url }}" alt="{{ order.product.name }}" loading="lazy">
-                {% else %}
-                <svg class="ic ic-lg"><use href="#i-box"/></svg>
-                {% endif %}
+        <!-- ---------- Head: order ids + status ---------- -->
+        <div class="oc-head">
+            <div>
+                <div class="oc-ids">Order #{{ group.main.id }}</div>
+                <div class="oc-date">{{ group.created_at|date:"d M Y, h:i A" }}</div>
             </div>
+            <span class="status-pill st-{{ group.status }}">
+                {% if group.status == 'pending' %}Placed
+                {% elif group.status == 'confirmed' %}Confirmed
+                {% elif group.status == 'out_for_delivery' %}Out for delivery
+                {% elif group.status == 'delivered' %}Delivered
+                {% elif group.status == 'cancelled' %}Cancelled
+                {% else %}{{ group.status }}{% endif %}
+            </span>
+        </div>
 
-            <div class="oc-info">
-                <div class="oc-name">{{ order.product.name }}</div>
-                <div class="oc-meta">
-                    ₹{{ order.product.price|floatformat:"-2" }} × {{ order.quantity }}
-                    {% if order.delivery_charge > 0 %}
-                    · + ₹{{ order.delivery_charge|floatformat:"-2" }} delivery
+        {% if group.slot_text and group.status != 'delivered' and group.status != 'cancelled' %}
+        <div class="oc-slot">
+            <span class="slot-chip"><svg class="ic ic-sm"><use href="#i-clock"/></svg> Delivery: {{ group.slot_text }}</span>
+        </div>
+        {% endif %}
+
+        <!-- ---------- Items ---------- -->
+        <div class="oc-lines">
+            {% for line in group.lines %}
+            <div class="oc-line">
+                <div class="oc-thumb">
+                    {% if line.image %}
+                    <img src="{{ line.image }}" alt="{{ line.name }}" loading="lazy">
+                    {% else %}
+                    <svg class="ic"><use href="#i-box"/></svg>
                     {% endif %}
                 </div>
-                {% if order.delivery_slot_text and order.status != 'delivered' and order.status != 'cancelled' %}
-                <div class="mt-2">
-                    <span class="slot-chip"><svg class="ic ic-sm"><use href="#i-clock"/></svg> Delivery: {{ order.delivery_slot_text }}</span>
+                <div class="oc-line-info">
+                    <div class="oc-name">{{ line.name }}</div>
+                    <div class="oc-meta">₹{{ line.price|floatformat:"-2" }} × {{ line.qty }}</div>
                 </div>
-                {% endif %}
+                <div class="oc-line-amt">₹{{ line.amount|floatformat:"-2" }}</div>
             </div>
+            {% endfor %}
+        </div>
 
-            <div class="oc-side">
-                <span class="status-pill st-{{ order.status }}">
-                    {% if order.status == 'pending' %}Placed
-                    {% elif order.status == 'confirmed' %}Confirmed
-                    {% elif order.status == 'out_for_delivery' %}Out for delivery
-                    {% elif order.status == 'delivered' %}Delivered
-                    {% elif order.status == 'cancelled' %}Cancelled
-                    {% else %}{{ order.status }}{% endif %}
-                </span>
-                <div class="oc-id">Order #{{ order.id }}</div>
-                <div class="oc-date">{{ order.created_at|date:"d M Y, h:i A" }}</div>
+        <!-- ---------- Total ---------- -->
+        <div class="oc-sum">
+            <div class="oc-sum-row"><span>Items ({{ group.item_count }})</span><span>₹{{ group.subtotal|floatformat:"-2" }}</span></div>
+            <div class="oc-sum-row">
+                <span>Delivery</span>
+                <span>{% if group.delivery > 0 %}₹{{ group.delivery|floatformat:"-2" }}{% else %}FREE{% endif %}</span>
             </div>
-
+            <div class="oc-sum-row oc-sum-total"><span>Total</span><span>₹{{ group.total|floatformat:"-2" }}</span></div>
         </div>
 
         <!-- ---------- Tracking timeline ---------- -->
-        {% if order.status == 'cancelled' %}
+        {% if group.status == 'cancelled' %}
         <div class="cancel-note"><svg class="ic ic-sm"><use href="#i-x-circle"/></svg> This order was cancelled.</div>
         {% else %}
         <div class="tl">
-            <div class="tl-step done {% if order.status == 'pending' %}current{% endif %}">
+            <div class="tl-step done {% if group.status == 'pending' %}current{% endif %}">
                 <span class="tl-dot"><svg class="ic ic-xs"><use href="#i-check"/></svg></span>
                 <span class="tl-label">Order placed</span>
             </div>
-            <div class="tl-step {% if order.status == 'confirmed' or order.status == 'out_for_delivery' or order.status == 'delivered' %}done{% endif %} {% if order.status == 'confirmed' %}current{% endif %}">
+            <div class="tl-step {% if group.status == 'confirmed' or group.status == 'out_for_delivery' or group.status == 'delivered' %}done{% endif %} {% if group.status == 'confirmed' %}current{% endif %}">
                 <span class="tl-dot"><svg class="ic ic-xs"><use href="#i-check"/></svg></span>
                 <span class="tl-label">Confirmed</span>
             </div>
-            <div class="tl-step {% if order.status == 'out_for_delivery' or order.status == 'delivered' %}done{% endif %} {% if order.status == 'out_for_delivery' %}current{% endif %}">
+            <div class="tl-step {% if group.status == 'out_for_delivery' or group.status == 'delivered' %}done{% endif %} {% if group.status == 'out_for_delivery' %}current{% endif %}">
                 <span class="tl-dot"><svg class="ic ic-xs"><use href="#i-check"/></svg></span>
                 <span class="tl-label">Out for delivery</span>
             </div>
-            <div class="tl-step {% if order.status == 'delivered' %}done current{% endif %}">
+            <div class="tl-step {% if group.status == 'delivered' %}done current{% endif %}">
                 <span class="tl-dot"><svg class="ic ic-xs"><use href="#i-check"/></svg></span>
                 <span class="tl-label">Delivered</span>
             </div>
         </div>
         {% endif %}
 
-        {% if order.status == 'out_for_delivery' %}
+        {% if group.status == 'out_for_delivery' %}
         <div class="otp-note">
             <svg class="ic ic-sm"><use href="#i-truck"/></svg>
             <span>Your order is on the way. We've emailed you a delivery OTP. Share it with the delivery person.</span>
@@ -112,17 +124,19 @@
 
         <!-- ---------- Actions ---------- -->
         <div class="oc-actions">
-            {% if order.status == 'pending' %}
-            <form method="post" action="{% url 'cancel_order' order.id %}"
+            {% if group.can_cancel %}
+            <form method="post" action="{% url 'cancel_order' group.main.id %}"
                   onsubmit="return confirm('Cancel this order?');">
                 {% csrf_token %}
+                <input type="hidden" name="order_ids" value="{{ group.ids }}">
                 <button type="submit" class="btn-cancel"><svg class="ic ic-sm"><use href="#i-x"/></svg> Cancel order</button>
             </form>
             {% endif %}
 
-            {% if order.product.stock_quantity > 0 %}
-            <form method="post" action="{% url 'buy_again' order.id %}">
+            {% if group.can_buy_again %}
+            <form method="post" action="{% url 'buy_again' group.main.id %}">
                 {% csrf_token %}
+                <input type="hidden" name="order_ids" value="{{ group.ids }}">
                 <button type="submit" class="btn-again"><svg class="ic ic-sm"><use href="#i-refresh"/></svg> Buy again</button>
             </form>
             {% else %}
@@ -144,6 +158,8 @@
     {% endfor %}
 
 </div>
+
+<div id="mo-toast" class="mo-toast" role="status" aria-live="polite"></div>
 
 
 <style>
@@ -198,18 +214,38 @@
 /* ---------- Order card ---------- */
 .order-card { padding: 16px; margin-bottom: 14px; }
 
-.oc-top {
+.oc-head {
     display: flex;
+    justify-content: space-between;
     align-items: flex-start;
-    gap: 14px;
-    margin-bottom: 18px;
+    gap: 12px;
+    margin-bottom: 10px;
 }
-.oc-img {
-    width: 66px;
-    height: 66px;
-    flex-shrink: 0;
+.oc-ids { font-weight: 700; font-size: 1rem; line-height: 1.3; }
+.oc-date { font-size: 0.72rem; color: var(--zs-muted); margin-top: 2px; }
+.oc-slot { margin-bottom: 12px; }
+
+/* ---------- Items ---------- */
+.oc-lines {
     border: 1px solid var(--zs-border);
     border-radius: 12px;
+    overflow: hidden;
+    margin-bottom: 12px;
+}
+.oc-line {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 12px;
+    border-top: 1px solid var(--zs-border);
+}
+.oc-line:first-child { border-top: 0; }
+.oc-thumb {
+    width: 46px;
+    height: 46px;
+    flex-shrink: 0;
+    border: 1px solid var(--zs-border);
+    border-radius: 10px;
     background: #fff;
     display: flex;
     align-items: center;
@@ -217,14 +253,32 @@
     overflow: hidden;
     color: #999;
 }
-.oc-img img { width: 100%; height: 100%; object-fit: contain; padding: 4px; }
-.oc-info { flex: 1; min-width: 0; }
-.oc-name { font-weight: 700; font-size: 0.98rem; line-height: 1.25; }
-.oc-meta { font-size: 0.8rem; color: var(--zs-muted); margin-top: 3px; }
+.oc-thumb img { width: 100%; height: 100%; object-fit: contain; padding: 3px; }
+.oc-line-info { flex: 1; min-width: 0; }
+.oc-name { font-weight: 600; font-size: 0.92rem; line-height: 1.25; }
+.oc-meta { font-size: 0.78rem; color: var(--zs-muted); margin-top: 2px; }
+.oc-line-amt { font-weight: 700; font-size: 0.92rem; white-space: nowrap; }
 
-.oc-side { text-align: right; flex-shrink: 0; }
-.oc-id { font-size: 0.78rem; font-weight: 600; margin-top: 6px; }
-.oc-date { font-size: 0.7rem; color: var(--zs-muted); }
+.oc-sum {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-bottom: 16px;
+}
+.oc-sum-row {
+    display: flex;
+    justify-content: space-between;
+    font-size: 0.84rem;
+    color: var(--zs-muted);
+}
+.oc-sum-total {
+    color: var(--zs-text);
+    font-weight: 700;
+    font-size: 1rem;
+    border-top: 1px dashed var(--zs-border);
+    padding-top: 6px;
+    margin-top: 2px;
+}
 
 /* Status pill */
 .status-pill {
@@ -261,7 +315,6 @@
     position: relative;
     text-align: center;
 }
-/* line to the left of each step (except first) */
 .tl-step + .tl-step::before {
     content: "";
     position: absolute;
@@ -302,7 +355,6 @@
     0%, 100% { box-shadow: 0 0 0 4px rgba(12, 131, 31, 0.18); }
     50% { box-shadow: 0 0 0 8px rgba(12, 131, 31, 0.08); }
 }
-/* No pulse once delivered */
 .tl-step:last-child.current .tl-dot { animation: none; }
 
 .tl-label {
@@ -386,26 +438,132 @@
 .empty-orders { text-align: center; padding: 50px 20px; }
 .empty-ico { color: #b5bcc3; margin-bottom: 8px; }
 
+/* ---------- Toast ---------- */
+.mo-toast {
+    position: fixed;
+    left: 50%;
+    bottom: calc(24px + env(safe-area-inset-bottom));
+    transform: translate(-50%, 20px);
+    background: #1c1c1c;
+    color: #fff;
+    font-size: 0.88rem;
+    font-weight: 600;
+    padding: 11px 18px;
+    border-radius: 24px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+    opacity: 0;
+    pointer-events: none;
+    transition: all 0.25s ease;
+    z-index: 2000;
+    max-width: 90vw;
+    text-align: center;
+}
+.mo-toast.show { opacity: 1; transform: translate(-50%, 0); }
+
 /* ---------- Mobile ---------- */
 @media (max-width: 575.98px) {
     .order-card { padding: 14px; }
-    .oc-top { flex-wrap: wrap; }
-    .oc-img { width: 56px; height: 56px; }
-    .oc-side {
-        width: 100%;
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 8px;
-        text-align: left;
-        border-top: 1px dashed var(--zs-border);
-        padding-top: 10px;
-    }
-    .oc-id { margin-top: 0; }
     .tl-label { font-size: 0.66rem; }
     .oc-actions { justify-content: stretch; }
     .oc-actions form, .oc-actions button { flex: 1; width: 100%; }
 }
 </style>
+
+<script>
+(function () {
+    const STATUS_URL = "{% url 'my_orders_status' %}";
+    const DONE = ['delivered', 'cancelled'];
+    const INTERVAL = 15000;
+    const MESSAGES = {
+        confirmed: 'Your order is confirmed',
+        out_for_delivery: 'Your order is out for delivery',
+        delivered: 'Your order is delivered',
+        cancelled: 'Your order was cancelled'
+    };
+
+    let timer = null;
+    let busy = false;
+
+    function cards() {
+        return document.querySelectorAll('.order-card[data-ids]');
+    }
+
+    function allDone() {
+        const list = cards();
+        if (!list.length) return true;
+        return Array.prototype.every.call(list, function (c) {
+            return DONE.indexOf(c.dataset.status) !== -1;
+        });
+    }
+
+    function toast(msg) {
+        const el = document.getElementById('mo-toast');
+        if (!el) return;
+        el.textContent = msg;
+        el.classList.add('show');
+        setTimeout(function () { el.classList.remove('show'); }, 3500);
+    }
+
+    function stop() {
+        if (timer) { clearInterval(timer); timer = null; }
+    }
+
+    async function check() {
+        if (document.hidden || busy) return;
+        busy = true;
+        try {
+            const res = await fetch(STATUS_URL, {
+                headers: { 'X-Requested-With': 'XMLHttpRequest' },
+                cache: 'no-store'
+            });
+            if (!res.ok) return;
+            const data = await res.json();
+
+            const known = {};
+            cards().forEach(function (c) { known[c.dataset.ids] = c; });
+
+            const changed = [];
+            let unknown = false;
+            data.groups.forEach(function (g) {
+                const card = known[g.ids];
+                if (!card) { unknown = true; return; }
+                if (card.dataset.status !== g.status) changed.push(g);
+            });
+
+            if (unknown) { location.reload(); return; }
+
+            if (changed.length) {
+                const html = await (await fetch(location.href, { cache: 'no-store' })).text();
+                const doc = new DOMParser().parseFromString(html, 'text/html');
+                let failed = false;
+                changed.forEach(function (g) {
+                    const fresh = doc.querySelector('.order-card[data-ids="' + g.ids + '"]');
+                    if (fresh && known[g.ids]) {
+                        known[g.ids].replaceWith(fresh);
+                    } else {
+                        failed = true;
+                    }
+                });
+                if (failed) { location.reload(); return; }
+                const last = changed[changed.length - 1].status;
+                toast(MESSAGES[last] || 'Your order status was updated');
+            }
+
+            if (allDone()) stop();
+        } catch (e) {
+            /* network issue: adutha thadava thirumba try pannum */
+        } finally {
+            busy = false;
+        }
+    }
+
+    if (!allDone()) {
+        timer = setInterval(check, INTERVAL);
+        document.addEventListener('visibilitychange', function () {
+            if (!document.hidden && timer) check();
+        });
+    }
+})();
+</script>
 
 {% endblock %}

@@ -224,7 +224,7 @@ body {
             <div class="field">
                 <label for="{{ field.id_for_label }}">{{ field.label }}</label>
                 <div class="input-wrap{% if 'password' in field.name %} has-toggle{% endif %}">
-                    <span class="ico">{% if field.name == 'full_name' %}🙂{% elif field.name == 'email' %}✉️{% elif 'mobile' in field.name or 'phone' in field.name %}📱{% elif 'password' in field.name %}🔒{% else %}📝{% endif %}</span>
+                    <span class="ico">{% if field.name == 'username' %}👤{% elif field.name == 'email' %}✉️{% elif 'mobile' in field.name or 'phone' in field.name %}📱{% elif 'password' in field.name %}🔒{% else %}📝{% endif %}</span>
                     {{ field }}
                     {% if 'password' in field.name %}
                     <button type="button" class="toggle-pw" aria-label="Show or hide password">👁️</button>
@@ -264,8 +264,10 @@ body {
             inp.type = 'email';
             inp.setAttribute('autocomplete', 'email');
             if (!inp.placeholder) inp.placeholder = 'name@example.com';
-        } else if (n === 'full_name') {
-            inp.setAttribute('autocomplete', 'name');
+        } else if (n === 'username') {
+            inp.setAttribute('autocomplete', 'username');
+            inp.setAttribute('autocapitalize', 'none');
+            inp.setAttribute('autocorrect', 'off');
         } else if (n.indexOf('password') > -1) {
             inp.setAttribute('autocomplete', 'new-password');
         }

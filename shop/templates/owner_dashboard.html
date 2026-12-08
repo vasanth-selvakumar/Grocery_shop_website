@@ -8,7 +8,7 @@
 
     <div class="od-head">
         <h2>📋 Orders</h2>
-        <span class="od-total"><span id="od-total">{{ orders|length }}</span> orders</span>
+        <span class="od-total"><span id="od-total">{{ groups|length }}</span> orders</span>
     </div>
 
     {% if message %}
@@ -26,22 +26,45 @@
     <!-- ================= ORDER CARDS ================= -->
     <div class="od-grid" id="od-grid">
 
-        {% for order in orders %}
-        <div class="zs-card od-card" data-status="{{ order.status }}">
+        {% for group in groups %}
+        {% with order=group.main %}
+        <div class="zs-card od-card" data-status="{{ group.status }}">
 
-            <!-- Top: order id, status pill -->
+            <!-- Top: order id(s), status pill -->
             <div class="od-top">
                 <div>
-                    <div class="od-id">Order #{{ order.id }}</div>
+                    <div class="od-id">Order {{ group.id_label }}</div>
                     <div class="od-customer">👤 {{ order.customer }}</div>
                 </div>
-                <span class="status-pill st-{{ order.status }}">{{ order.get_status_display }}</span>
+                <span class="status-pill st-{{ group.status }}">{{ order.get_status_display }}</span>
             </div>
 
-            <!-- Product -->
-            <div class="od-product">
-                <div class="od-pname">{{ order.product.name }}</div>
-                <div class="od-qty">× {{ order.quantity }}</div>
+            <!-- Items -->
+            <div class="od-items">
+                {% for line in group.lines %}
+                <div class="od-product">
+                    <div class="od-pname">{{ line.name }}</div>
+                    <div class="od-qty">× {{ line.qty }}</div>
+                </div>
+                {% endfor %}
+            </div>
+
+            <!-- Total -->
+            <div class="od-sum">
+                <div class="od-sum-row">
+                    <span>Items ({{ group.lines|length }})</span>
+                    <span>₹{{ group.subtotal }}</span>
+                </div>
+                {% if group.delivery %}
+                <div class="od-sum-row">
+                    <span>Delivery</span>
+                    <span>₹{{ group.delivery }}</span>
+                </div>
+                {% endif %}
+                <div class="od-sum-row od-sum-total">
+                    <span>Total</span>
+                    <span>₹{{ group.total }}</span>
+                </div>
             </div>
 
             {% if order.address %}
@@ -75,41 +98,42 @@
                 </div>
             </div>
 
-            <!-- Update status -->
+            <!-- Update status (applies to every row in the group) -->
             <form method="post" class="od-form">
                 {% csrf_token %}
                 <input type="hidden" name="action" value="update_status">
-                <input type="hidden" name="order_id" value="{{ order.id }}">
+                <input type="hidden" name="order_ids" value="{{ group.ids }}">
                 <select name="status" class="od-select" aria-label="Order status">
-                    <option value="pending" {% if order.status == 'pending' %}selected{% endif %}>Pending</option>
-                    <option value="confirmed" {% if order.status == 'confirmed' %}selected{% endif %}>Confirmed</option>
-                    <option value="out_for_delivery" {% if order.status == 'out_for_delivery' %}selected{% endif %}>Out for Delivery</option>
-                    <option value="delivered" {% if order.status == 'delivered' %}selected{% endif %}>Delivered</option>
+                    <option value="pending" {% if group.status == 'pending' %}selected{% endif %}>Pending</option>
+                    <option value="confirmed" {% if group.status == 'confirmed' %}selected{% endif %}>Confirmed</option>
+                    <option value="out_for_delivery" {% if group.status == 'out_for_delivery' %}selected{% endif %}>Out for Delivery</option>
+                    <option value="delivered" {% if group.status == 'delivered' %}selected{% endif %}>Delivered</option>
                 </select>
                 <button type="submit" class="od-btn od-btn-save">Save</button>
             </form>
 
-            <!-- Verify OTP (out for delivery mattum) -->
-            {% if order.status == 'out_for_delivery' %}
+            <!-- Verify OTP (only when out for delivery) -->
+            {% if group.status == 'out_for_delivery' %}
             <form method="post" class="od-form od-otp">
                 {% csrf_token %}
                 <input type="hidden" name="action" value="verify_otp">
-                <input type="hidden" name="order_id" value="{{ order.id }}">
+                <input type="hidden" name="order_ids" value="{{ group.ids }}">
                 <input type="text" name="otp" placeholder="Customer OTP" class="od-input"
                        inputmode="numeric" autocomplete="one-time-code" required>
                 <button type="submit" class="od-btn od-btn-verify">✔ Verify</button>
             </form>
             {% endif %}
 
-            <!-- Print -->
+            <!-- Print (all items of the group appear on one bill) -->
             <a href="{% url 'print_bill' order.id %}" target="_blank" class="od-btn od-btn-print">🖨️ Print bill</a>
 
         </div>
+        {% endwith %}
         {% empty %}
         <div class="zs-card od-empty">
             <div class="od-empty-ico">📭</div>
-            <div class="fw-semibold">Ippodhaikku orders illa</div>
-            <div class="small text-muted">Pudhu order vandha inga theriyum.</div>
+            <div class="fw-semibold">No orders right now</div>
+            <div class="small text-muted">New orders will appear here.</div>
         </div>
         {% endfor %}
 
@@ -117,7 +141,7 @@
 
     <div id="od-none" class="zs-card od-empty" style="display: none;">
         <div class="od-empty-ico">🔍</div>
-        <div class="fw-semibold">Indha status la orders illa</div>
+        <div class="fw-semibold">No orders in this status</div>
     </div>
 
 </div>
@@ -152,7 +176,7 @@
     margin-bottom: 12px;
 }
 
-/* ---------- Filter chips (swipe pannalam) ---------- */
+/* ---------- Filter chips (swipeable) ---------- */
 .od-chips {
     display: flex;
     gap: 8px;
@@ -212,7 +236,7 @@
     align-items: flex-start;
     gap: 10px;
 }
-.od-id { font-weight: 700; font-size: 1rem; }
+.od-id { font-weight: 700; font-size: 1rem; line-height: 1.3; }
 .od-customer { font-size: 0.82rem; color: var(--zs-muted); margin-top: 2px; }
 
 .status-pill {
@@ -229,6 +253,7 @@
 .st-delivered { background: var(--zs-green-soft); color: var(--zs-green-dark); }
 .st-cancelled { background: #fde8ea; color: #c62828; }
 
+.od-items { display: flex; flex-direction: column; gap: 6px; }
 .od-product {
     display: flex;
     justify-content: space-between;
@@ -249,6 +274,27 @@
     padding: 3px 10px;
     white-space: nowrap;
 }
+
+/* ---------- Total ---------- */
+.od-sum {
+    border-top: 1px dashed var(--zs-border);
+    padding-top: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+.od-sum-row {
+    display: flex;
+    justify-content: space-between;
+    font-size: 0.84rem;
+    color: var(--zs-muted);
+}
+.od-sum-total {
+    color: var(--zs-text);
+    font-weight: 700;
+    font-size: 0.98rem;
+}
+
 .od-addr {
     font-size: 0.82rem;
     color: var(--zs-text);
@@ -281,7 +327,7 @@
 }
 .slot-chip.slot-today { background: #fff3cd; color: #8a5a00; }
 
-/* ---------- Forms / buttons (phone la thumb ku easy: 48px) ---------- */
+/* ---------- Forms / buttons (thumb-friendly on phones: 48px) ---------- */
 .od-form { display: flex; gap: 8px; margin: 0; }
 .od-select, .od-input {
     flex: 1;
@@ -291,7 +337,7 @@
     border-radius: 12px;
     padding: 0 12px;
     font-family: inherit;
-    font-size: 16px; /* phone la auto zoom aagadhu */
+    font-size: 16px; /* prevents auto zoom on phones */
     background: #fff;
     color: var(--zs-text);
     outline: none;
@@ -377,6 +423,44 @@
             applyFilter(chip.dataset.filter);
         });
     });
+})();
+</script>
+
+<!-- ================= AUTO REFRESH: checks for new orders every 20 seconds ================= -->
+<script>
+(function () {
+    var INTERVAL_MS = 20000;
+
+    function orderKeys(root) {
+        return Array.prototype.map.call(
+            root.querySelectorAll('.od-card .od-id'),
+            function (el) { return el.textContent.trim(); }
+        ).join('|');
+    }
+
+    var current = orderKeys(document);
+
+    // Never refresh while the owner is typing or using a select box
+    function userIsBusy() {
+        var el = document.activeElement;
+        return !!(el && (el.tagName === 'INPUT' || el.tagName === 'SELECT' || el.tagName === 'TEXTAREA'));
+    }
+
+    setInterval(function () {
+        if (document.hidden || userIsBusy()) { return; }
+
+        fetch(window.location.pathname, { credentials: 'same-origin' })
+            .then(function (response) { return response.ok ? response.text() : ''; })
+            .then(function (html) {
+                if (!html) { return; }
+                var doc = new DOMParser().parseFromString(html, 'text/html');
+                if (orderKeys(doc) !== current) {
+                    // GET reload, so a previous POST is never submitted again
+                    window.location.href = window.location.pathname;
+                }
+            })
+            .catch(function () { /* ignore network errors, try again next time */ });
+    }, INTERVAL_MS);
 })();
 </script>
 

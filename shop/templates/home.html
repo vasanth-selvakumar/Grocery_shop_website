@@ -270,23 +270,23 @@ body { overflow-x: hidden; }
     .hero-slide .btn { padding: 3px 10px; font-size: 0.72rem; }
 }
 
-/* ---------- CATEGORIES (all in one row on phone) ---------- */
+/* ---------- CATEGORIES (4 per row on phone) ---------- */
 .cat-row {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(58px, 1fr));
-    gap: 8px 10px;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px 12px;
     padding: 2px 0 4px;
 }
 .cat-tile { text-align: center; min-width: 0; }
 .cat-icon {
     width: 100%;
-    max-width: 76px;
+    max-width: 84px;
     aspect-ratio: 1 / 1;
     margin: 0 auto 4px;
     border-radius: 16px;
     background: var(--zs-green-soft);
     border: 1px solid #cfe9d3;
-    font-size: 1.6rem;
+    font-size: 1.9rem;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -302,7 +302,7 @@ body { overflow-x: hidden; }
     box-shadow: 0 6px 14px rgba(12, 131, 31, 0.2);
 }
 .cat-name {
-    font-size: 0.68rem;
+    font-size: 0.72rem;
     font-weight: 600;
     color: var(--zs-text);
     line-height: 1.2;
@@ -363,7 +363,7 @@ body { overflow-x: hidden; }
     flex-direction: column;
     flex: 1;
 }
-/* Full name theriyum: clamp remove, wrap aagum */
+/* Show the full product name: no line clamp, text wraps */
 .p-name {
     color: var(--zs-text);
     font-weight: 600;
@@ -386,7 +386,7 @@ body { overflow-x: hidden; }
 }
 .p-price-row .zs-price { font-size: 1rem; }
 
-/* ---------- ADD / - 1 + CONTROL (card kku keela, full width) ---------- */
+/* ---------- ADD / - 1 + CONTROL (below the card content, full width) ---------- */
 .cart-ctl {
     position: static;
     width: 100%;
