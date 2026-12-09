@@ -1,7 +1,3 @@
-from dotenv import load_dotenv
-import os
-
-load_dotenv()
 """
 Django settings for grocery_website project.
 
@@ -14,7 +10,12 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/6.0/ref/settings/
 """
 
+import os
 from pathlib import Path
+
+from dotenv import load_dotenv
+
+load_dotenv()
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -24,12 +25,18 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # See https://docs.djangoproject.com/en/6.0/howto/deployment/checklist/
 
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = 'django-insecure-bs*704hgvyk@6%kw)$13_+h&r4su(61zs&#x7)ql7pr83+@d3)'
+# The real key lives in the .env file (SECRET_KEY=...). The fallback is for local use only.
+SECRET_KEY = os.environ.get('SECRET_KEY', 'dev-only-insecure-key')
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True
+# Set DEBUG=True in the local .env file. Anything else (or missing) means False.
+DEBUG = os.environ.get('DEBUG', 'False') == 'True'
 
-ALLOWED_HOSTS = []
+ALLOWED_HOSTS = [
+    'vasanthstore.pythonanywhere.com',
+    'localhost',
+    '127.0.0.1',
+]
 
 
 # Application definition
@@ -44,7 +51,7 @@ INSTALLED_APPS = [
     'shop',
 ]
 
-AUTH_USER_MODEL = 'shop.CustomUser' 
+AUTH_USER_MODEL = 'shop.CustomUser'
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
@@ -128,11 +135,7 @@ MEDIA_URL = '/media/'
 MEDIA_ROOT = BASE_DIR / 'media'
 
 
-
 TWILIO_ACCOUNT_SID = os.getenv('TWILIO_ACCOUNT_SID')
-
-
-ALLOWED_HOSTS = ['*'] 
 
 
 from decouple import config
@@ -148,4 +151,4 @@ EMAIL_HOST_PASSWORD = config("EMAIL_HOST_PASSWORD")
 DEFAULT_FROM_EMAIL = EMAIL_HOST_USER
 
 LOGIN_URL = 'login'
-LOGIN_REDIRECT_URL = 'product_list' # unga number
+LOGIN_REDIRECT_URL = 'product_list'
